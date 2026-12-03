@@ -498,7 +498,8 @@ class Dota2Context(CommonContext):
             self.output("No Steam ID set")
             return
 
-        match_ids = get_recent_match_ids(int(self.save.steamid), count)
+        # In a thread, like the other OpenDota calls: blocking here would drop the server connection
+        match_ids = await asyncio.to_thread(get_recent_match_ids, int(self.save.steamid), count)
         if not match_ids:
             self.output("No recent match found.")
             return

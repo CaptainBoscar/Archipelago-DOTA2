@@ -183,32 +183,36 @@ def get_recent_match_ids(steamID, count):
         return None
     return [match['match_id'] for match in matches]
 
+PARSE_POLLS = 30  # checks of a parse request, 10 s apart: OpenDota usually parses a replay within a few minutes
+
+
 async def request_match_parse(steamID, match_id=None):
+    # OpenDota calls block (requests, retries with sleeps): they run in a thread so that the client keeps answering
+    # the server's pings. Blocked for 20 s, the server closes the connection (error 1011, keepalive ping timeout).
+    call = asyncio.to_thread
     if match_id is None:
-        match_id = get_most_recent_match_id(steamID)
+        match_id = await call(get_most_recent_match_id, steamID)
 
     if match_id is None:
         return None
 
     # No need to ask for a new parse when OpenDota already parsed the replay
-    match = OPEN_DOTA.get_match(match_id)
+    match = await call(OPEN_DOTA.get_match, match_id)
     if match and match.get('version') is not None:
         return match
 
-    result = OPEN_DOTA.request_parse(match_id)
+    result = await call(OPEN_DOTA.request_parse, match_id)
 
     job_id = result['job']["jobId"]
-    #print(f'{job_id}')
-    #print(f"DEBUG: parse loop")
-    while True:
-        status = OPEN_DOTA.request_status(job_id)
-        #print(f"DEBUG: status = {status}")
-        if status == None:
+    for _ in range(PARSE_POLLS):
+        status = await call(OPEN_DOTA.request_status, job_id)
+        if status is None:  # done (or OpenDota no longer answers about it)
             break
-
         await asyncio.sleep(10)
+    else:
+        api_logger.warning(f"OpenDota hasn't parsed match {match_id} yet: try again in a few minutes.")
 
-    return OPEN_DOTA.get_match(match_id)
+    return await call(OPEN_DOTA.get_match, match_id)
 
 def get_my_player(players, steamID) -> dict:
     #print(f"DEBUG: getting player")
