@@ -92,8 +92,21 @@ class DOTA2World(World):
         return DOTA2Item(name, ItemClassification.progression, None, self.player)
     
 
+    @staticmethod
+    def interpret_slot_data(slot_data: dict[str, Any]) -> dict[str, Any]:
+        """For Universal Tracker: it regenerates the world from the player's YAML and passes this back in
+        multiworld.re_gen_passthrough, so that the random draws below match the real seed."""
+        return slot_data
+
     def generate_early(self) -> None:
         draw_hero_pool(self)
+        # Under Universal Tracker, the seed's draws instead of new ones
+        seed_data = getattr(self.multiworld, "re_gen_passthrough", {}).get(self.game)
+        if seed_data and "starting_hero_pool" in seed_data:
+            heroes = {hero.name: hero for hero in get_all_heroes()}
+            self.starting_hero_pool = [heroes[name] for name in seed_data["starting_hero_pool"] if name in heroes]
+            self.hero_groups = [[heroes[name] for name in group if name in heroes] for group in seed_data["hero_groups"]]
+            self.unlocked_heroes = self.starting_hero_pool.copy()
 
         exclude_minigames = self.options.crownfall == CrownFall.option_off
         disabled = resolve_disabled(self.options.disabled_checks.value)
@@ -128,6 +141,10 @@ class DOTA2World(World):
                   for item, names in unlock_groups(self.options.check_unlocks.value).items()}
         groups = {item: names for item, names in groups.items() if names}
         self.starting_check_unlocks = self.random.sample(sorted(groups), min(self.options.starting_check_unlocks.value, len(groups)))
+        if seed_data:
+            # Seeds from before check unlocks have everything unlocked
+            self.starting_check_unlocks = [item for item in seed_data.get("starting_check_unlocks", sorted(groups))
+                                           if item in groups]
         self.check_unlocks = {item: names for item, names in groups.items() if item not in self.starting_check_unlocks}
         self._item_defs.extend(ItemDef(name=item, classification=ItemClassification.progression, copies=1,
                                        include_in_filler=False) for item in self.check_unlocks)
