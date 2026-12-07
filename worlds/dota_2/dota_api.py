@@ -240,12 +240,13 @@ async def parse_match_data(steamID, match_id=None):
         kills = my_player['kills'],
         deaths = my_player['deaths'],
         assists = my_player['assists'],
-        purchase = list(my_player.get("purchase", {}).keys()),
+        # A match OpenDota hasn't parsed yet has no purchases, wards or Roshan kills
+        purchase = list((my_player.get("purchase") or {}).keys()),
         last_hits = my_player['last_hits'],
         denies = my_player['denies'],
         win = my_player['win'],
-        dewards = my_player['observer_kills'] + my_player['sentry_kills'],
-        rosh = my_player['roshan_kills'],
+        dewards = (my_player.get('observer_kills') or 0) + (my_player.get('sentry_kills') or 0),
+        rosh = my_player.get('roshan_kills') or 0,
         start_time = match.get('start_time') or 0,
         **challenge_data(match, my_player),
     )

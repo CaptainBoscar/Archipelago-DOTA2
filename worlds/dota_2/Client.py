@@ -486,6 +486,9 @@ class Dota2Context(CommonContext):
             self.output("No recent match found." if match_id is None else f"Match {match_id} not found on OpenDota.")
             return
         
+        if not match_data.parsed:
+            self.output(f"OpenDota hasn't parsed match {match_data.match_id} yet: its win counts now; purchases, "
+                        f"challenges, quests and most stats once it is. Parse it again in a few minutes.")
         await self.check_dota_goals_and_locations(match_data)
         self.save_save()
 
