@@ -139,6 +139,18 @@ class ChallengeRules(Dota2TestBase):
         self.assertFalse(challenge_data({"players": [me], "version": None}, me)["parsed"])
         self.assertTrue(challenge_data({"players": [me], "version": 22}, me)["parsed"])
 
+    def test_unparsed_match_data(self) -> None:
+        # What OpenDota returns before parsing: no purchases, wards or Roshan kills ('observer_kills' made it fail)
+        import asyncio
+        from unittest.mock import patch
+        from .. import dota_api
+        me = {"account_id": 42, "player_slot": 0, "hero_id": 1, "kills": 3, "deaths": 2, "assists": 5,
+              "last_hits": 80, "denies": 4, "win": 1}
+        match = {"match_id": 9, "version": None, "start_time": 1, "players": [me]}
+        with patch.object(dota_api, "request_match_parse", return_value=match):
+            data = asyncio.run(dota_api.parse_match_data(42, 9))
+        self.assertEqual((data.purchase, data.dewards, data.rosh, data.win, data.parsed), ([], 0, 0, 1, False))
+
     def test_damage_by_type(self) -> None:
         me = {"damage_inflictor": {"null": 5000, "lina_laguna_blade": 3000, "juggernaut_omni_slash": 900,
                                    "pudge_meat_hook": 700, "blade_mail": 400, "phantom_assassin_coup_de_grace": 600},
