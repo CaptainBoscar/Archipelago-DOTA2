@@ -1161,10 +1161,12 @@ addEventListener("pagehide", saveState);
 
 // ---------- loading ----------
 
-const BTNS = [[$("refresh"), $("refresh-msg"), "Refresh"], [$("refresh-float"), $("refresh-float-msg"), "↻ Refresh"]];
+const BTNS = [[$("refresh"), $("refresh-msg")], [$("refresh-float"), $("refresh-float-msg")]];
 function setRefresh(busy, text, err) {
-  BTNS.forEach(([btn, msg, label]) => {
-    btn.disabled = busy; btn.textContent = busy ? "Refreshing…" : label;
+  BTNS.forEach(([btn, msg]) => {
+    // Same label while loading: "Refreshing…" is wider and pushed the header button to its own line.
+    // The message under it says what is loading.
+    btn.disabled = busy; btn.setAttribute("aria-busy", String(busy));
     msg.className = err ? "err" : ""; msg.textContent = text || "";
   });
 }
