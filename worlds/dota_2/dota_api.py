@@ -183,32 +183,36 @@ def get_recent_match_ids(steamID, count):
         return None
     return [match['match_id'] for match in matches]
 
+PARSE_POLLS = 30  # checks of a parse request, 10 s apart: OpenDota usually parses a replay within a few minutes
+
+
 async def request_match_parse(steamID, match_id=None):
+    # OpenDota calls block (requests, retries with sleeps): they run in a thread so that the client keeps answering
+    # the server's pings. Blocked for 20 s, the server closes the connection (error 1011, keepalive ping timeout).
+    call = asyncio.to_thread
     if match_id is None:
-        match_id = get_most_recent_match_id(steamID)
+        match_id = await call(get_most_recent_match_id, steamID)
 
     if match_id is None:
         return None
 
     # No need to ask for a new parse when OpenDota already parsed the replay
-    match = OPEN_DOTA.get_match(match_id)
+    match = await call(OPEN_DOTA.get_match, match_id)
     if match and match.get('version') is not None:
         return match
 
-    result = OPEN_DOTA.request_parse(match_id)
+    result = await call(OPEN_DOTA.request_parse, match_id)
 
     job_id = result['job']["jobId"]
-    #print(f'{job_id}')
-    #print(f"DEBUG: parse loop")
-    while True:
-        status = OPEN_DOTA.request_status(job_id)
-        #print(f"DEBUG: status = {status}")
-        if status == None:
+    for _ in range(PARSE_POLLS):
+        status = await call(OPEN_DOTA.request_status, job_id)
+        if status is None:  # done (or OpenDota no longer answers about it)
             break
-
         await asyncio.sleep(10)
+    else:
+        api_logger.warning(f"OpenDota hasn't parsed match {match_id} yet: try again in a few minutes.")
 
-    return OPEN_DOTA.get_match(match_id)
+    return await call(OPEN_DOTA.get_match, match_id)
 
 def get_my_player(players, steamID) -> dict:
     #print(f"DEBUG: getting player")
@@ -236,12 +240,13 @@ async def parse_match_data(steamID, match_id=None):
         kills = my_player['kills'],
         deaths = my_player['deaths'],
         assists = my_player['assists'],
-        purchase = list(my_player.get("purchase", {}).keys()),
+        # A match OpenDota hasn't parsed yet has no purchases, wards or Roshan kills
+        purchase = list((my_player.get("purchase") or {}).keys()),
         last_hits = my_player['last_hits'],
         denies = my_player['denies'],
         win = my_player['win'],
-        dewards = my_player['observer_kills'] + my_player['sentry_kills'],
-        rosh = my_player['roshan_kills'],
+        dewards = (my_player.get('observer_kills') or 0) + (my_player.get('sentry_kills') or 0),
+        rosh = my_player.get('roshan_kills') or 0,
         start_time = match.get('start_time') or 0,
         **challenge_data(match, my_player),
     )
