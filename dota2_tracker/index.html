@@ -264,7 +264,7 @@ code { font: 500 13px var(--mono); overflow-wrap: anywhere; }
         <h3>What the tracker shows</h3>
         <ul>
           <li><b>Checks:</b> the server's state. <span class="chip ready">Gold</span> purchases have all their components unlocked, so buying them counts. <span class="chip done">Green</span> checks are already sent.</li>
-          <li><b>Challenges and quests</b> (apworlds that have them): challenges are done in one match, any hero. Quests add up over the seed; their progress comes from the client save, or is estimated from OpenDota.</li>
+          <li><b>Challenges and quests</b> (apworlds that have them): challenges are done in one match, any hero. Quests add up over the seed; their progress comes from the client save, or is estimated (≈) from OpenDota with only the matches the client has read. A match counts for quests only if the client read it after OpenDota parsed it: if a quest looks done but isn't, parse your recent matches again in the client, or load its save.</li>
           <li><b>Wins and heroes won:</b> only the client knows them. Without its save, the tracker estimates them from OpenDota (matches with an unlocked hero). Load the save in Settings for the exact numbers.</li>
           <li><b>Read by the client</b> (Matches tab): deduced from the checks done on the server. "✗ not read" means a stat check of that match is still to do. "?" usually means OpenDota hasn't parsed that match yet: the tracker only reads OpenDota, it never asks for a parse.</li>
           <li>The tracker connects to the server in read-only mode: it never sends checks and doesn't count as you playing.</li>
@@ -770,7 +770,7 @@ async function build(cfg, say) {
   const steam = steam32(cfg.steam || save?.steamid);
   const since = cfg.since || save?.start_date_local?.slice(0, 10) || "";
   let games = null, gamesError = null, prog = progress;
-  // Quest totals: the client save's, or an estimate from the matches with an unlocked hero
+  // Quest totals: the client save's, or an estimate from the matches the client has read
   let questTotals = save?.quest_totals || null, questSource = questTotals ? "save" : null;
   if (steam && since) {
     say("Reading your matches on OpenDota…");
@@ -793,11 +793,14 @@ async function build(cfg, say) {
       const triggers = {};
       const sendable = new Set([...seedChecks].filter(n => !(n in lockedBy)));  // locked checks aren't sent
       games.forEach(g => { if (details[g.id]) triggers[g.id] = matchTriggers(g, details[g.id], S.attrs[g.hero], groupOf[g.hero], shopByKey, values, sendable); });
+      readStatuses(games, triggers, new Set([...checked].map(i => locNames[i])), progress?.submitted);
+      // Without the save, only the matches the client has read count: a match it never read (or read with a
+      // hero still locked at the time) didn't add to its quest totals, even if the hero is unlocked now
       if (!questTotals) {
         questTotals = {}; questSource = "opendota";
-        games.filter(g => g.open && details[g.id]).forEach(g => QUEST_NAMES.forEach(([, k]) => { questTotals[k] = (questTotals[k] || 0) + questAmount(details[g.id], k); }));
+        games.filter(g => (g.read === "yes" || g.read === "probably") && details[g.id])
+          .forEach(g => QUEST_NAMES.forEach(([, k]) => { questTotals[k] = (questTotals[k] || 0) + questAmount(details[g.id], k); }));
       }
-      readStatuses(games, triggers, new Set([...checked].map(i => locNames[i])), progress?.submitted);
     } catch (e) { gamesError = "OpenDota unreachable: " + e.message; games = null; }
   }
 
@@ -1066,8 +1069,9 @@ function render() {
       chip.append(c.name);
       if (c.progress && !c.done) {
         const [have, need, source] = c.progress;
-        chip.append(el("span", "sub", ` ${have.toLocaleString()} / ${need.toLocaleString()}`));
-        chip.title = source === "save" ? "From the client save" : "Estimated from OpenDota (matches with an unlocked hero)";
+        chip.append(el("span", "sub", ` ${source === "save" ? "" : "≈ "}${have.toLocaleString()} / ${need.toLocaleString()}`));
+        chip.title = source === "save" ? "From the client save"
+          : "Estimated from OpenDota, with only the matches the client has read (✓ in the Matches tab). Load the client save for the exact total";
       }
       if (locked) chip.title = `Needs ${c.lockedBy}` + (chip.title ? ". " + chip.title : "");
       chips.append(chip);
